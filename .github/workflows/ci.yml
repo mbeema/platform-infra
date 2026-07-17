@@ -1,0 +1,41 @@
+# =============================================================================
+# platform-infra CI — thin caller. Feeds DEV, exactly like a service.
+# On push to main: derive an immutable sha, deploy that Bicep to dev (POC), and
+# record it in the dev infra ledger. staging & prod are gated promotions run
+# from platform-releases (Actions → release → services=platform-infra).
+# =============================================================================
+name: ci
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    uses: mbeema/platform-pipelines/.github/workflows/reusable-build-poc.yml@v1
+    with:
+      service_name: platform-infra
+
+  deploy-dev:
+    needs: build
+    uses: mbeema/platform-pipelines/.github/workflows/reusable-deploy-infra-poc.yml@v1
+    with:
+      environment: dev
+      resource_group: rg-platform-dev
+      infra_repo: mbeema/platform-infra
+      ref: ${{ needs.build.outputs.version }}
+      version: ${{ needs.build.outputs.version }}
+    secrets: inherit
+
+  bump-dev-ledger:
+    needs: [build, deploy-dev]
+    uses: mbeema/platform-pipelines/.github/workflows/reusable-bump-ledger-poc.yml@v1
+    with:
+      service_name: platform-infra
+      version: ${{ needs.build.outputs.version }}
+      environment: dev
+    secrets: inherit
+
+  # staging & prod are NOT here — release them from platform-releases:
+  #   Actions -> release -> services=platform-infra, environment=staging|prod  (approval required)
